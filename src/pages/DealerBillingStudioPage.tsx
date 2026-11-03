@@ -226,19 +226,16 @@ export default function DealerBillingStudioPage() {
         setDealerFiles(merged);
         setBillableTotal(billableTotal);
 
-        // After expense edits / refresh: drop ticks on files that are no longer billable.
-        const billableIds = new Set(
-          merged.filter((f) => isBillableForInvoice(f)).map((f) => f.id)
-        );
+        // Drop ticks only for rows we loaded that are no longer billable (expense/paid).
+        // Keep selections hidden by search/filter — they stay until user clears or changes drawer filters.
         setSelectedFileIds((prev) => {
           let changed = false;
-          const next = new Set<string>();
-          for (const id of prev) {
-            if (billableIds.has(id)) {
-              next.add(id);
-            } else {
+          const next = new Set(prev);
+          for (const file of merged) {
+            if (!isBillableForInvoice(file) && next.has(file.id)) {
+              next.delete(file.id);
+              selectedFileCacheRef.current.delete(file.id);
               changed = true;
-              selectedFileCacheRef.current.delete(id);
             }
           }
           return changed ? next : prev;
@@ -469,11 +466,7 @@ export default function DealerBillingStudioPage() {
       setFilesLoading(true);
       try {
         const ids = Array.from(selectedFileIds);
-        const resolved = await resolveDealerBillingFilesForInvoice(
-          selectedDealer.id,
-          ids,
-          { body: billingFiltersToApiPayload(fileFilters) }
-        );
+        const resolved = await resolveDealerBillingFilesForInvoice(selectedDealer.id, ids);
         const resolvedBillable = resolved.filter(isBillableForInvoice);
         if (resolvedBillable.length !== ids.length) {
           const stillOk = new Set(resolvedBillable.map((f) => f.id));

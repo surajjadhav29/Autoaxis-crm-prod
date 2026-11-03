@@ -29,6 +29,24 @@ import {
 import { invoiceLogoPdfLayout } from '@/lib/invoiceLogo';
 import { invoiceSignaturePdfLayout } from '@/lib/invoiceSignature';
 
+/** Max line items per PDF page (e.g. 50 lines → 3 pages: 20 + 20 + 10). */
+export const INVOICE_PDF_LINES_PER_PAGE = 20;
+
+type PdfWithAutoTable = jsPDF & { lastAutoTable?: { finalY: number } };
+
+const INVOICE_LINE_TABLE_HEAD = [
+  ['#', 'Vehicle No.', 'Model', 'RTO', 'Extra Amount', 'Deal Amount', 'Total'],
+];
+
+export function chunkInvoiceLineRows<T>(rows: T[], pageSize: number): T[][] {
+  if (!rows.length) return [[]];
+  const chunks: T[][] = [];
+  for (let i = 0; i < rows.length; i += pageSize) {
+    chunks.push(rows.slice(i, i + pageSize));
+  }
+  return chunks;
+}
+
 /** @deprecated Invoice numbers are assigned by the API (100, 101, …). */
 export function buildBillNumber(_dealerName: string): string {
   return '';
@@ -72,82 +90,6 @@ export async function buildDealerBillPdfDoc(draft: BillingDraft): Promise<jsPDF>
   const { date: invDate, time: invTime } = invoiceDateTimeParts(generatedAt);
   const invNo = displayInvoiceNumber(draft.billNumber);
 
-  let y = margin;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(0, 0, 0);
-  doc.text(TAX_INVOICE_ISSUER.legalName, margin, y);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  y += 16;
-  const issuerTextWidth = contentWidth * 0.72;
-  const issuerLineHeight = 9;
-  const addressLines = invoiceIssuerAddressLines();
-  const issuerRows: { text: string; wrap: boolean }[] = [
-    ...addressLines.map((text) => ({ text, wrap: false as const })),
-    { text: `Phone no. : ${TAX_INVOICE_ISSUER.phone}`, wrap: true },
-    { text: `Email : ${TAX_INVOICE_ISSUER.email}`, wrap: true },
-    { text: `State: ${TAX_INVOICE_ISSUER.state}`, wrap: true },
-  ];
-  for (const row of issuerRows) {
-    if (row.wrap) {
-      const wrapped = doc.splitTextToSize(row.text, issuerTextWidth);
-      doc.text(wrapped, margin, y);
-      y += wrapped.length * issuerLineHeight;
-    } else {
-      doc.text(row.text, margin, y);
-      y += issuerLineHeight;
-    }
-  }
-  y += 5;
-
-  const logoLayout = await invoiceLogoPdfLayout(pageWidth, margin, margin - 2);
-  doc.addImage(
-    logoLayout.dataUrl,
-    'JPEG',
-    logoLayout.x,
-    logoLayout.y,
-    logoLayout.width,
-    logoLayout.height
-  );
-
-  y += 14;
-  doc.setDrawColor(...purple);
-  doc.setLineWidth(1.5);
-  doc.line(margin, y, pageWidth - margin, y);
-
-  y += 22;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(...purple);
-  doc.text('Tax Invoice', pageWidth / 2, y, { align: 'center' });
-  doc.setTextColor(0, 0, 0);
-
-  y += 22;
-  const colW = contentWidth / 2;
-  const billToX = margin;
-  const invoiceDetailsX = margin + colW;
-
-  doc.setFontSize(8);
-  let yBill = y;
-  doc.setFont('helvetica', 'bold');
-  doc.text('Bill To', billToX, yBill);
-  doc.text('Invoice Details', invoiceDetailsX, yBill);
-
-  yBill += 12;
-  doc.setFont('helvetica', 'normal');
-  doc.text(billToDisplayLines(dealer), billToX, yBill);
-
-  doc.text(
-    [`Invoice No. : ${invNo}`, `Date : ${invDate}`, `Time : ${invTime}`],
-    invoiceDetailsX,
-    yBill
-  );
-
-  y = yBill + 44;
-
   let sumExtra = 0;
   let sumDeal = 0;
   const lineRows = draft.lines.map((line, index) => {
@@ -165,42 +107,152 @@ export async function buildDealerBillPdfDoc(draft: BillingDraft): Promise<jsPDF>
     ];
   });
 
-  autoTable(doc, {
-    startY: y,
-    head: [['#', 'Vehicle No.', 'Model', 'RTO', 'Extra Amount', 'Deal Amount', 'Total']],
-    body: lineRows,
-    foot: [
-      [
-        '',
-        '',
-        '',
-        'Total',
-        formatTaxInvoiceRs(sumExtra),
-        formatTaxInvoiceRs(sumDeal),
-        formatTaxInvoiceRs(total),
-      ],
+  const lineChunks = chunkInvoiceLineRows(lineRows, INVOICE_PDF_LINES_PER_PAGE);
+  const pageCount = lineChunks.length;
+  const logoLayout = await invoiceLogoPdfLayout(pageWidth, margin, margin - 2);
+
+  const tableFoot = [
+    [
+      '',
+      '',
+      '',
+      'Total',
+      formatTaxInvoiceRs(sumExtra),
+      formatTaxInvoiceRs(sumDeal),
+      formatTaxInvoiceRs(total),
     ],
-    styles: { fontSize: 7, cellPadding: 4, lineColor: [220, 220, 220], lineWidth: 0.5 },
+  ];
+
+  const lineTableOptions = {
+    styles: { fontSize: 7, cellPadding: 4, lineColor: [220, 220, 220] as [number, number, number], lineWidth: 0.5 },
     headStyles: {
       fillColor: purple,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      halign: 'center',
+      textColor: [255, 255, 255] as [number, number, number],
+      fontStyle: 'bold' as const,
+      halign: 'center' as const,
       fontSize: 7,
     },
-    footStyles: { fontStyle: 'bold', fillColor: [255, 255, 255], textColor: [0, 0, 0] },
+    footStyles: { fontStyle: 'bold' as const, fillColor: [255, 255, 255] as [number, number, number], textColor: [0, 0, 0] as [number, number, number] },
     columnStyles: {
-      0: { cellWidth: 18, halign: 'center' },
-      4: { halign: 'right' },
-      5: { halign: 'right' },
-      6: { halign: 'right' },
+      0: { cellWidth: 18, halign: 'center' as const },
+      4: { halign: 'right' as const },
+      5: { halign: 'right' as const },
+      6: { halign: 'right' as const },
     },
-    theme: 'grid',
+    theme: 'grid' as const,
     margin: { left: margin, right: margin },
-  });
+  };
 
-  const finalY =
-    (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 60;
+  let y = margin;
+
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    if (pageIndex > 0) {
+      doc.addPage();
+      y = margin;
+    } else {
+      y = margin;
+    }
+
+    doc.addImage(
+      logoLayout.dataUrl,
+      'JPEG',
+      logoLayout.x,
+      logoLayout.y,
+      logoLayout.width,
+      logoLayout.height
+    );
+
+    if (pageIndex > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(...purple);
+      doc.text('Tax Invoice (continued)', margin, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(0, 0, 0);
+      doc.text(
+        `Page ${pageIndex + 1} of ${pageCount} · Invoice No. : ${invNo}`,
+        margin,
+        y + 14
+      );
+      y += 32;
+    } else {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(0, 0, 0);
+      doc.text(TAX_INVOICE_ISSUER.legalName, margin, y);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      y += 16;
+      const issuerTextWidth = contentWidth * 0.72;
+      const issuerLineHeight = 9;
+      const addressLines = invoiceIssuerAddressLines();
+      const issuerRows: { text: string; wrap: boolean }[] = [
+        ...addressLines.map((text) => ({ text, wrap: false as const })),
+        { text: `Phone no. : ${TAX_INVOICE_ISSUER.phone}`, wrap: true },
+        { text: `Email : ${TAX_INVOICE_ISSUER.email}`, wrap: true },
+        { text: `State: ${TAX_INVOICE_ISSUER.state}`, wrap: true },
+      ];
+      for (const row of issuerRows) {
+        if (row.wrap) {
+          const wrapped = doc.splitTextToSize(row.text, issuerTextWidth);
+          doc.text(wrapped, margin, y);
+          y += wrapped.length * issuerLineHeight;
+        } else {
+          doc.text(row.text, margin, y);
+          y += issuerLineHeight;
+        }
+      }
+      y += 5;
+
+      y += 14;
+      doc.setDrawColor(...purple);
+      doc.setLineWidth(1.5);
+      doc.line(margin, y, pageWidth - margin, y);
+
+      y += 22;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.setTextColor(...purple);
+      doc.text('Tax Invoice', pageWidth / 2, y, { align: 'center' });
+      doc.setTextColor(0, 0, 0);
+
+      y += 22;
+      const colW = contentWidth / 2;
+      const billToX = margin;
+      const invoiceDetailsX = margin + colW;
+
+      doc.setFontSize(8);
+      let yBill = y;
+      doc.setFont('helvetica', 'bold');
+      doc.text('Bill To', billToX, yBill);
+      doc.text('Invoice Details', invoiceDetailsX, yBill);
+
+      yBill += 12;
+      doc.setFont('helvetica', 'normal');
+      doc.text(billToDisplayLines(dealer), billToX, yBill);
+
+      doc.text(
+        [`Invoice No. : ${invNo}`, `Date : ${invDate}`, `Time : ${invTime}`],
+        invoiceDetailsX,
+        yBill
+      );
+
+      y = yBill + 44;
+    }
+
+    const isLastPage = pageIndex === pageCount - 1;
+    autoTable(doc, {
+      startY: y,
+      head: INVOICE_LINE_TABLE_HEAD,
+      body: lineChunks[pageIndex],
+      foot: isLastPage ? tableFoot : undefined,
+      ...lineTableOptions,
+    });
+  }
+
+  const finalY = (doc as PdfWithAutoTable).lastAutoTable?.finalY ?? y + 60;
   y = finalY + 16;
 
   doc.setFontSize(8);
