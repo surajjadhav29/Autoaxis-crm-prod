@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Building2, X } from 'lucide-react';
+import { useAuth } from '@/features/auth';
+import { SYSTEM_ACCOUNT_EMAIL } from '@/lib/constants';
 import { useToast } from '../hooks/useToast';
-import { getApiError } from '../lib/apiError';
+import { getApiError, getApiErrorCode } from '../lib/apiError';
 import {
   fetchDealerRegistry,
   createDealerRegistryEntry,
   updateDealerRegistryEntry,
+  deleteDealerRegistryEntry,
+  fetchDealerUsage,
 } from '../services/dealerRegistryApi';
+import ConfirmModal from '../components/ConfirmModal';
 import DealerRegistryToolbar from '../components/dealer-registry/DealerRegistryToolbar';
 import DealerProfileFormDrawer from '../components/dealer-registry/DealerProfileFormDrawer';
 import DealerDirectoryTable from '../components/dealer-registry/DealerDirectoryTable';
@@ -112,6 +117,16 @@ export default function DealerRegistryPage() {
   const [formSuccess, setFormSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const { toast, showToast, clearToast } = useToast();
+  const { user } = useAuth();
+  const canDeleteDealers =
+    (user?.email || '').trim().toLowerCase() === SYSTEM_ACCOUNT_EMAIL.toLowerCase();
+  const [deleteTarget, setDeleteTarget] = useState<DealerRegistryRecord | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [checkingUsage, setCheckingUsage] = useState(false);
+  /** Set when the dealer has files/invoices — popup explains and hides Delete. */
+  const [deleteBlockedMessage, setDeleteBlockedMessage] = useState('');
+  const usageCheckIdRef = useRef<string | null>(null);
 
   const isEditing = formMode === 'edit';
 
@@ -174,6 +189,54 @@ export default function DealerRegistryPage() {
     setFormError('');
     setFormSuccess(false);
     openForm();
+  };
+
+  const handleDeleteRequest = async (item: DealerRegistryRecord) => {
+    usageCheckIdRef.current = item.id;
+    setDeleteError('');
+    setDeleteBlockedMessage('');
+    setDeleteTarget(item);
+    setCheckingUsage(true);
+    try {
+      const usage = await fetchDealerUsage(item.id);
+      if (usageCheckIdRef.current !== item.id) return;
+      if (!usage.canDelete) setDeleteBlockedMessage(usage.message);
+    } catch (err) {
+      if (usageCheckIdRef.current !== item.id) return;
+      setDeleteError(getApiError(err, 'Could not check files for this dealer.'));
+    } finally {
+      if (usageCheckIdRef.current === item.id) setCheckingUsage(false);
+    }
+  };
+
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    usageCheckIdRef.current = null;
+    setCheckingUsage(false);
+    setDeleteTarget(null);
+    setDeleteError('');
+    setDeleteBlockedMessage('');
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      await deleteDealerRegistryEntry(deleteTarget.id);
+      if (editingId === deleteTarget.id) closeForm();
+      showToast(`${deleteTarget.name} deleted`);
+      setDeleteTarget(null);
+      await loadDealers();
+    } catch (err) {
+      if (getApiErrorCode(err) === 'DEALER_IN_USE') {
+        setDeleteBlockedMessage(getApiError(err, 'This dealer has files assigned and cannot be deleted.'));
+      } else {
+        setDeleteError(getApiError(err, 'Failed to delete dealer.'));
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -264,6 +327,7 @@ export default function DealerRegistryPage() {
             dealers={filteredDealers}
             loading={loading}
             onEdit={handleEdit}
+            onDelete={canDeleteDealers ? handleDeleteRequest : undefined}
             emptyDescription={
               search.trim()
                 ? 'No dealers match your search. Try another term or clear search.'
@@ -271,6 +335,27 @@ export default function DealerRegistryPage() {
             }
           />
         </div>
+
+        <ConfirmModal
+          open={!!deleteTarget}
+          title={deleteBlockedMessage ? 'Cannot delete this dealer' : 'Delete this dealer?'}
+          description={
+            !deleteTarget
+              ? undefined
+              : checkingUsage
+                ? `Checking files assigned to ${deleteTarget.name}…`
+                : deleteBlockedMessage ||
+                  `${deleteTarget.name} has no files assigned and will be permanently removed from the dealer registry.`
+          }
+          error={deleteError}
+          confirmLabel={deleting ? 'Deleting…' : 'Delete'}
+          confirmDisabled={deleting || checkingUsage || !!deleteError}
+          hideConfirm={!!deleteBlockedMessage}
+          cancelLabel={deleteBlockedMessage ? 'Close' : 'Cancel'}
+          destructive
+          onClose={closeDeleteModal}
+          onConfirm={handleConfirmDelete}
+        />
 
         {toast ? (
           <Toast

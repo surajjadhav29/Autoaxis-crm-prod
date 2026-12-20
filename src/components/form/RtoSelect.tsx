@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, Plus, Search, Trash2 } from 'lucide-react';
 import { useField } from 'formik';
-import { RTOS } from '@/lib/constants';
-import { fetchRtos, createRto } from '@/services/rtoService';
+import { RTOS, SYSTEM_ACCOUNT_EMAIL } from '@/lib/constants';
+import { fetchRtos, createRto, fetchRtoUsage, deleteRto } from '@/services/rtoService';
 import { rtoMatchKey } from '@/services/fieldAgentService';
+import { useAuth } from '@/features/auth';
+import { getApiError, getApiErrorCode } from '@/lib/apiError';
+import ConfirmModal from '@/components/ConfirmModal';
 
 /** Compact scrollable height — same pattern as Work Type / filter drawers. */
 const MENU_MAX = 280;
@@ -56,6 +59,13 @@ interface RtoSelectBaseProps {
   /** RTO match keys (e.g. MH12) that cannot be selected — one field agent per office. */
   disabledRtoMatchKeys?: Set<string>;
   disabledRtoTitle?: string;
+  /** Delete icon on custom (DB) RTOs. Built-in MH01–MH52 are code constants and cannot be deleted. */
+  allowDelete?: boolean;
+}
+
+interface CustomRto {
+  id: string;
+  name: string;
 }
 
 export function RtoSelectControl({
@@ -73,10 +83,22 @@ export function RtoSelectControl({
   allowCreate = false,
   disabledRtoMatchKeys,
   disabledRtoTitle = 'This RTO already has a field agent',
+  allowDelete = false,
 }: RtoSelectBaseProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [customRtos, setCustomRtos] = useState<string[]>([]);
+  const [customRtoItems, setCustomRtoItems] = useState<CustomRto[]>([]);
+  const customRtos = useMemo(() => customRtoItems.map((r) => r.name), [customRtoItems]);
+  const customRtoIdByName = useMemo(
+    () => new Map(customRtoItems.map((r) => [r.name, r.id])),
+    [customRtoItems]
+  );
+  const [deleteTarget, setDeleteTarget] = useState<CustomRto | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteBlockedMessage, setDeleteBlockedMessage] = useState('');
+  const [checkingUsage, setCheckingUsage] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const usageCheckIdRef = useRef<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -90,7 +112,7 @@ export function RtoSelectControl({
 
   useEffect(() => {
     fetchRtos()
-      .then((items: { name: string }[]) => setCustomRtos(items.map((r) => r.name)))
+      .then((items: CustomRto[]) => setCustomRtoItems(items.map((r) => ({ id: r.id, name: r.name }))))
       .catch(() => {});
   }, []);
 
@@ -197,7 +219,9 @@ export function RtoSelectControl({
     setCreateError('');
     try {
       const rto = await createRto(trimmed);
-      setCustomRtos((prev) => Array.from(new Set([...prev, rto.name])));
+      setCustomRtoItems((prev) =>
+        prev.some((r) => r.name === rto.name) ? prev : [...prev, { id: rto.id, name: rto.name }]
+      );
       onChange(rto.name);
       setAdding(false);
       setNewName('');
@@ -206,6 +230,57 @@ export function RtoSelectControl({
       setCreateError(err.response?.data?.error || 'Failed to create RTO.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleDeleteRequest = async (item: CustomRto) => {
+    // Close the menu without onBlur so an empty required field is not marked touched.
+    setOpen(false);
+    setAdding(false);
+    usageCheckIdRef.current = item.id;
+    setDeleteError('');
+    setDeleteBlockedMessage('');
+    setDeleteTarget(item);
+    setCheckingUsage(true);
+    try {
+      const usage = await fetchRtoUsage(item.id);
+      if (usageCheckIdRef.current !== item.id) return;
+      if (!usage.canDelete) setDeleteBlockedMessage(usage.message);
+    } catch (err) {
+      if (usageCheckIdRef.current !== item.id) return;
+      setDeleteError(getApiError(err, 'Could not check files for this RTO.'));
+    } finally {
+      if (usageCheckIdRef.current === item.id) setCheckingUsage(false);
+    }
+  };
+
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    usageCheckIdRef.current = null;
+    setCheckingUsage(false);
+    setDeleteTarget(null);
+    setDeleteError('');
+    setDeleteBlockedMessage('');
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      await deleteRto(deleteTarget.id);
+      setCustomRtoItems((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      if (value === deleteTarget.name) onChange('');
+      usageCheckIdRef.current = null;
+      setDeleteTarget(null);
+    } catch (err) {
+      if (getApiErrorCode(err) === 'RTO_IN_USE') {
+        setDeleteBlockedMessage(getApiError(err, 'This RTO is assigned to files and cannot be deleted.'));
+      } else {
+        setDeleteError(getApiError(err, 'Failed to delete RTO.'));
+      }
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -329,7 +404,8 @@ export function RtoSelectControl({
                     const rtoBlocked =
                       disabledRtoMatchKeys?.size &&
                       disabledRtoMatchKeys.has(rtoMatchKey(rto));
-                    return (
+                    const deletableId = allowDelete ? customRtoIdByName.get(rto) : undefined;
+                    const optionButton = (
                       <button
                         type="button"
                         key={rto}
@@ -357,6 +433,24 @@ export function RtoSelectControl({
                           <Check size={15} strokeWidth={2.5} className="shrink-0" />
                         ) : null}
                       </button>
+                    );
+                    if (!deletableId) return optionButton;
+                    return (
+                      <div key={rto} className="flex w-full shrink-0 items-center gap-1">
+                        <div className="min-w-0 flex-1">{optionButton}</div>
+                        <button
+                          type="button"
+                          title="Delete RTO"
+                          aria-label={`Delete ${rto}`}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#667488] hover:bg-[#fef2f2] hover:text-[#dc0024]"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteRequest({ id: deletableId, name: rto });
+                          }}
+                        >
+                          <Trash2 size={15} strokeWidth={1.75} />
+                        </button>
+                      </div>
                     );
                   })
                 )}
@@ -406,6 +500,32 @@ export function RtoSelectControl({
       </div>
 
       {error ? <p className="m-0 text-xs font-medium text-[#dc0024]">{error}</p> : null}
+
+      {allowDelete && deleteTarget
+        ? createPortal(
+        <ConfirmModal
+          open={!!deleteTarget}
+          title={deleteBlockedMessage ? 'Cannot delete this RTO' : 'Delete this RTO?'}
+          description={
+            !deleteTarget
+              ? undefined
+              : checkingUsage
+                ? `Checking files assigned to ${deleteTarget.name}…`
+                : deleteBlockedMessage ||
+                  `${deleteTarget.name} is not used by any file and will be permanently removed from the RTO list.`
+          }
+          error={deleteError}
+          confirmLabel={deleting ? 'Deleting…' : 'Delete'}
+          confirmDisabled={deleting || checkingUsage || !!deleteError}
+          hideConfirm={!!deleteBlockedMessage}
+          cancelLabel={deleteBlockedMessage ? 'Close' : 'Cancel'}
+          destructive
+          onClose={closeDeleteModal}
+          onConfirm={handleConfirmDelete}
+        />,
+            document.body
+          )
+        : null}
     </div>
   );
 }
@@ -420,6 +540,9 @@ interface RtoSelectProps {
 export function RtoSelect({ name, required, label }: RtoSelectProps) {
   const [field, meta, helpers] = useField(name);
   const error = meta.touched && meta.error ? String(meta.error) : undefined;
+  const { user } = useAuth();
+  const isSystemSuperadmin =
+    (user?.email || '').trim().toLowerCase() === SYSTEM_ACCOUNT_EMAIL.toLowerCase();
 
   return (
     <RtoSelectControl
@@ -431,6 +554,7 @@ export function RtoSelect({ name, required, label }: RtoSelectProps) {
       onBlur={() => helpers.setTouched(true)}
       error={error}
       allowCreate
+      allowDelete={isSystemSuperadmin}
     />
   );
 }

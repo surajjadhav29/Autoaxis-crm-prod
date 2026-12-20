@@ -43,6 +43,7 @@ export const WORK_TYPE_DOCUMENTS = [
   'New passport',
   'New voting card',
   'Notary',
+  'NOTRY',
   'Old aadhar',
   'Old e-aadhar',
   'Old license',

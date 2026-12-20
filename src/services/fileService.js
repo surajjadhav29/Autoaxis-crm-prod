@@ -1,5 +1,5 @@
 import api from '../lib/api';
-import { clientName, FILE_STATUSES } from '../lib/constants';
+import { FILE_STATUSES } from '../lib/constants';
 import { uniqueDealerDisplayNames } from '../lib/dealerNameKey';
 import { WORK_TYPE_DOCUMENTS } from '../lib/workTypeDocuments';
 
@@ -35,11 +35,11 @@ function asFilterList(value) {
 
 export async function fetchStats(
   user,
-  { filterUserId, rtoName, workType, dealerName, search, date, dateFrom, dateTo, datePreset, dateBasis } = {}
+  { filterUserId, rtoName, workType, dealerName, fieldAgentId, search, date, dateFrom, dateTo, datePreset, dateBasis } = {}
 ) {
   const params = withFilters(
     {},
-    { rtoName, workType, dealerName, date, dateFrom, dateTo, datePreset, dateBasis }
+    { rtoName, workType, dealerName, fieldAgentId, date, dateFrom, dateTo, datePreset, dateBasis }
   );
   if (user.role === 'superadmin' && filterUserId) params.userId = filterUserId;
   if (search) params.search = search;
@@ -115,14 +115,16 @@ export async function fetchObjectionFollowUps(
 // query strings to the API.
 function withFilters(
   params,
-  { rtoName, workType, dealerName, date, dateFrom, dateTo, datePreset, dateBasis } = {}
+  { rtoName, workType, dealerName, fieldAgentId, date, dateFrom, dateTo, datePreset, dateBasis } = {}
 ) {
   const rtos = asFilterList(rtoName);
   const workTypes = asFilterList(workType);
   const dealers = asFilterList(dealerName);
+  const fieldAgents = asFilterList(fieldAgentId);
   if (rtos.length) params.rtoName = rtos.join(',');
   if (workTypes.length) params.workType = workTypes.join(',');
   if (dealers.length) params.dealerName = dealers.join(',');
+  if (fieldAgents.length) params.fieldAgentId = fieldAgents.join(',');
   if (dateFrom) params.dateFrom = dateFrom;
   if (dateTo) params.dateTo = dateTo;
   if (!dateFrom && !dateTo) {
@@ -145,6 +147,7 @@ function withFilters(
  *   rtoName?: string,
  *   workType?: string,
  *   dealerName?: string,
+ *   fieldAgentId?: string | string[],
  *   date?: string,
  *   dateFrom?: string,
  *   dateTo?: string,
@@ -154,12 +157,12 @@ function withFilters(
  */
 export async function fetchFilesForExport(
   user,
-  { type = 'all_records', search = '', filterUserId, rtoName, workType, dealerName, date, dateFrom, dateTo, datePreset, dateBasis } = {}
+  { type = 'all_records', search = '', filterUserId, rtoName, workType, dealerName, fieldAgentId, date, dateFrom, dateTo, datePreset, dateBasis } = {}
 ) {
   const isAdmin = user.role === 'superadmin';
   const params = withFilters(
     { type },
-    { rtoName, workType, dealerName, date, dateFrom, dateTo, datePreset, dateBasis }
+    { rtoName, workType, dealerName, fieldAgentId, date, dateFrom, dateTo, datePreset, dateBasis }
   );
   if (search) params.search = search;
   if (isAdmin && filterUserId) params.userId = filterUserId;
@@ -182,6 +185,7 @@ export async function fetchFilesForExport(
  *   rtoName?: string,
  *   workType?: string,
  *   dealerName?: string,
+ *   fieldAgentId?: string | string[],
  *   date?: string,
  *   dateFrom?: string,
  *   dateTo?: string,
@@ -199,6 +203,7 @@ export async function fetchFilesPaginated({
   rtoName,
   workType,
   dealerName,
+  fieldAgentId,
   date,
   dateFrom,
   dateTo,
@@ -208,7 +213,7 @@ export async function fetchFilesPaginated({
   const isAdmin = user.role === 'superadmin';
   const params = withFilters(
     { status: type, search, page, pageSize },
-    { rtoName, workType, dealerName, date, dateFrom, dateTo, datePreset, dateBasis }
+    { rtoName, workType, dealerName, fieldAgentId, date, dateFrom, dateTo, datePreset, dateBasis }
   );
   if (isAdmin && filterUserId) params.userId = filterUserId;
   const { data } = await api.get('/files/paginated', { params });
@@ -655,7 +660,8 @@ function buildExportColumns(isAdmin, expenseColumns) {
     { header: 'File No', key: 'fileNumber', width: 14 },
     { header: 'Date', key: 'date', width: 14 },
     { header: 'Dealer', key: 'dealer', width: 22 },
-    { header: 'Owner', key: 'owner', width: 24 },
+    { header: 'Old Owner Name', key: 'oldOwnerName', width: 24 },
+    { header: 'New Owner Name', key: 'newOwnerName', width: 24 },
     { header: 'Vehicle No', key: 'vehicleNo', width: 16 },
     { header: 'Model', key: 'model', width: 18 },
     { header: 'Work Type', key: 'workType', width: 14 },
@@ -693,7 +699,8 @@ export async function exportExcel(files, { isAdmin = false, tabLabel = 'Files', 
       fileNumber: f.fileNumber || '',
       date: f.date || '',
       dealer: f.dealerName || '',
-      owner: clientName(f),
+      oldOwnerName: (f.oldOwnerName || '').trim(),
+      newOwnerName: (f.ownerName || '').trim() || '—',
       vehicleNo: f.vehicleNo || '',
       model: f.vehicleModel || '',
       workType: f.workType || '',

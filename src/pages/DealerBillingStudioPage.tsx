@@ -726,6 +726,9 @@ export default function DealerBillingStudioPage() {
             onLoadError={(message) => showToast(message, 'error')}
             onInvoiceUpdated={() => {
               setTrackingRefreshKey((k) => k + 1);
+              // A file removed from an invoice is Unpaid again — refresh billing pick lists.
+              setDealersRefreshKey((k) => k + 1);
+              setBillingFilesRefreshKey((k) => k + 1);
               showToast('Invoice updated. File amounts synced.');
             }}
           />

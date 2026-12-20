@@ -46,6 +46,26 @@ export function fieldAgentOptionLabel(agent) {
 
 export const MAX_FIELD_AGENTS_PER_RTO = 2;
 
+/** File list `fieldAgentId` filter value for files with no agent (matches crm-backend). */
+export const NO_FIELD_AGENT_FILTER = 'none';
+export const NO_FIELD_AGENT_LABEL = 'No field agent';
+
+/** Filter options: "No field agent" first, then agents by name (inactive marked). */
+export function buildFieldAgentFilterOptions(agents) {
+  const sorted = [...(agents || [])].sort((a, b) =>
+    String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' })
+  );
+  return [
+    { value: NO_FIELD_AGENT_FILTER, label: NO_FIELD_AGENT_LABEL },
+    ...sorted.map((agent) => {
+      const rto = fieldAgentRtoLabel(agent);
+      let label = rto ? `${agent.name} · ${rto}` : agent.name;
+      if (agent.isActive === false) label += ' (inactive)';
+      return { value: agent.id, label };
+    }),
+  ];
+}
+
 /** Group flat agent docs into one office row per RTO (Agent 1 / Agent 2). */
 export function groupFieldAgentsByRto(agents) {
   if (!Array.isArray(agents) || !agents.length) return [];

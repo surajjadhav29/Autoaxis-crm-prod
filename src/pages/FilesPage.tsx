@@ -32,6 +32,7 @@ import {
   EXCEL_OPTIONAL_COLUMNS,
 } from '../services/fileService';
 import { fetchAllUsers } from '../services/userService';
+import { fetchFieldAgents, buildFieldAgentFilterOptions } from '../services/fieldAgentService';
 import { formatCompactCount, formatFullCount } from '../lib/formatNumber';
 import { useToast } from '../hooks/useToast';
 import FileTable from '../components/FileTable';
@@ -95,6 +96,10 @@ export default function FilesPage() {
   );
   const [workTypesFilter, setWorkTypesFilter] = useState<string[]>([]);
   const [dealerFilter, setDealerFilter] = useState<string[]>([]);
+  const [fieldAgentFilter, setFieldAgentFilter] = useState<string[]>([]);
+  const [fieldAgentOptions, setFieldAgentOptions] = useState<Array<{ value: string; label: string }>>(
+    () => buildFieldAgentFilterOptions([])
+  );
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [datePreset, setDatePreset] = useState('');
@@ -189,6 +194,7 @@ export default function FilesPage() {
             rtoName: rtoFilter.length ? rtoFilter : undefined,
             workType: workTypeFilter || undefined,
             dealerName: dealerFilter.length ? dealerFilter : undefined,
+            fieldAgentId: fieldAgentFilter.length ? fieldAgentFilter : undefined,
             dateFrom: dateFrom || undefined,
             dateTo: dateTo || undefined,
             datePreset: dateFrom || dateTo ? undefined : datePreset || undefined,
@@ -210,6 +216,7 @@ export default function FilesPage() {
         rtoName: rtoFilter,
         workType: workTypeFilter,
         dealerName: dealerFilter,
+        fieldAgentId: fieldAgentFilter,
         dateFrom,
         dateTo,
         datePreset: dateFrom || dateTo ? undefined : datePreset || undefined,
@@ -243,6 +250,7 @@ export default function FilesPage() {
     rtoFilter,
     workTypeFilter,
     dealerFilter,
+    fieldAgentFilter,
     dateFrom,
     dateTo,
     datePreset,
@@ -259,6 +267,18 @@ export default function FilesPage() {
     setPage(1);
     if (page === 1) loadData();
   }, [page, loadData]);
+
+  /**
+   * Re-fetch without leaving the current page (desktop pagination).
+   * Mobile infinite list appends by page and skips rows already shown, so it keeps reloadList.
+   */
+  const refreshCurrentPage = useCallback(() => {
+    if (isMobileList) {
+      reloadList();
+      return;
+    }
+    loadData();
+  }, [isMobileList, reloadList, loadData]);
 
   const handleLoadMore = useCallback(() => {
     if (!isMobileList || loading || loadingMore || loadMoreLock.current || page >= totalPages) {
@@ -284,6 +304,21 @@ export default function FilesPage() {
   }, [isAdmin]);
 
   useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    fetchFieldAgents()
+      .then((agents) => {
+        if (active) setFieldAgentOptions(buildFieldAgentFilterOptions(agents));
+      })
+      .catch(() => {
+        if (active) setFieldAgentOptions(buildFieldAgentFilterOptions([]));
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
     if (!dealerOptions.length) return;
     setDealerFilter((prev) => {
       if (!prev.length) return prev;
@@ -294,12 +329,12 @@ export default function FilesPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [view, debouncedSearch, pageSize, rtoFilter, workTypesFilter, dealerFilter, dateFrom, dateTo, datePreset, dateBasis, userIdsFilter, isMobileList]);
+  }, [view, debouncedSearch, pageSize, rtoFilter, workTypesFilter, dealerFilter, fieldAgentFilter, dateFrom, dateTo, datePreset, dateBasis, userIdsFilter, isMobileList]);
 
   useEffect(() => {
     setSelectedIds([]);
     setBulkDeleteOpen(false);
-  }, [view, rtoFilter, workTypesFilter, dealerFilter, dateFrom, dateTo, datePreset, dateBasis, userIdsFilter, debouncedSearch]);
+  }, [view, rtoFilter, workTypesFilter, dealerFilter, fieldAgentFilter, dateFrom, dateTo, datePreset, dateBasis, userIdsFilter, debouncedSearch]);
 
   /** All Files always uses Created date — drop Status basis when switching there. */
   useEffect(() => {
@@ -346,6 +381,7 @@ export default function FilesPage() {
       draft.workTypes?.length ? draft.workTypes : draft.workType ? [draft.workType] : [];
     setWorkTypesFilter([...workTypes]);
     setDealerFilter(draft.dealerNames || []);
+    setFieldAgentFilter(draft.fieldAgentIds || []);
     // Custom range only when both ends are present (drawer enforces the same).
     const hasRange = Boolean(draft.dateFrom && draft.dateTo);
     setDateFrom(hasRange ? draft.dateFrom || '' : '');
@@ -366,6 +402,7 @@ export default function FilesPage() {
     setRtoFilter([]);
     setWorkTypesFilter([]);
     setDealerFilter([]);
+    setFieldAgentFilter([]);
     setDateFrom('');
     setDateTo('');
     setDatePreset('');
@@ -387,6 +424,7 @@ export default function FilesPage() {
     workType: '',
     workTypes: [...workTypesFilter],
     dealerNames: dealerFilter,
+    fieldAgentIds: fieldAgentFilter,
     dateFrom,
     dateTo,
     datePreset,
@@ -405,6 +443,7 @@ export default function FilesPage() {
     if (patch.rtoNames !== undefined) setRtoFilter(patch.rtoNames);
     if (patch.workTypes !== undefined) setWorkTypesFilter(patch.workTypes);
     if (patch.dealerNames !== undefined) setDealerFilter(patch.dealerNames);
+    if (patch.fieldAgentIds !== undefined) setFieldAgentFilter(patch.fieldAgentIds);
     if (
       patch.dateFrom !== undefined ||
       patch.dateTo !== undefined ||
@@ -433,8 +472,11 @@ export default function FilesPage() {
         patchDrawerFilter({ workTypes: workTypesFilter.filter((item) => item !== name) }),
       onRemoveDealer: (name) =>
         patchDrawerFilter({ dealerNames: dealerFilter.filter((item) => item !== name) }),
+      onRemoveFieldAgent: (id) =>
+        patchDrawerFilter({ fieldAgentIds: fieldAgentFilter.filter((item) => item !== id) }),
       onClearDate: clearDateFilter,
-    }
+    },
+    fieldAgentOptions
   );
 
   const filterChips = [
@@ -581,7 +623,7 @@ export default function FilesPage() {
     try {
       await updateFileExpenses(expenseFile.id, expenses, user, paymentDone);
       setExpenseFile(null);
-      reloadList();
+      refreshCurrentPage();
       showToast('Expenses saved successfully');
     } catch {
       showError('Failed to save expenses');
@@ -665,6 +707,7 @@ export default function FilesPage() {
         rtoName: rtoFilter.length ? rtoFilter : undefined,
         workType: workTypeFilter || undefined,
         dealerName: dealerFilter.length ? dealerFilter : undefined,
+        fieldAgentId: fieldAgentFilter.length ? fieldAgentFilter : undefined,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,
         datePreset: dateFrom || dateTo ? undefined : datePreset || undefined,
@@ -921,6 +964,7 @@ export default function FilesPage() {
         appliedFilterChips={drawerAppliedChips}
         onClearAppliedFilters={clearDrawerFilters}
         allowStatusDateBasis={view !== 'all_records'}
+        fieldAgentOptions={fieldAgentOptions}
       />
 
       </div>

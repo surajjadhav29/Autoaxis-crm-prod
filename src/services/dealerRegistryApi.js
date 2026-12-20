@@ -193,6 +193,15 @@ export async function updateDealerBillingInvoiceReceived(dealerId, invoiceId, re
 }
 
 /**
+ * Remove one file from a saved invoice (same bill number); the file goes back to billing as Unpaid.
+ * @returns {Promise<{ invoice: import('../types/dealerBilling.types').StoredDealerInvoice, fileReopened: boolean, receivedAdjusted: boolean }>}
+ */
+export async function removeDealerBillingInvoiceLine(dealerId, invoiceId, fileId) {
+  const { data } = await api.delete(`/dealers/${dealerId}/invoices/${invoiceId}/lines/${fileId}`);
+  return data;
+}
+
+/**
  * Update existing invoice received amount and/or line Extra/Deal (same bill number).
  * File expenses/totalBill are saved via PUT /files/:id/expenses; this only updates the invoice snapshot.
  * @param {string} dealerId
@@ -222,4 +231,16 @@ export async function createDealerRegistryEntry(body) {
 export async function updateDealerRegistryEntry(id, body) {
   const { data } = await api.put(`/dealers/${id}`, body);
   return data.dealer;
+}
+
+/** @returns {Promise<{ fileCount: number, invoiceCount: number, canDelete: boolean, message: string }>} */
+export async function fetchDealerUsage(id) {
+  const { data } = await api.get(`/dealers/${id}/usage`);
+  return data;
+}
+
+/** Fails with 409 DEALER_IN_USE when files or invoices are attached. */
+export async function deleteDealerRegistryEntry(id) {
+  const { data } = await api.delete(`/dealers/${id}`);
+  return data;
 }

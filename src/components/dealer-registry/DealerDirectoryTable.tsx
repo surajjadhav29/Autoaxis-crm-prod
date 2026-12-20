@@ -1,4 +1,4 @@
-import { CrmEditIcon } from '@/components/icons/CrmIcons';
+import { CrmEditIcon, CrmTrashIcon } from '@/components/icons/CrmIcons';
 import type { DealerRegistryRecord } from '@/types/dealer.types';
 import EmptyData from '../EmptyData';
 import TableSkeleton from '../table/TableSkeleton';
@@ -14,6 +14,8 @@ interface DealerDirectoryTableProps {
   dealers: DealerRegistryRecord[];
   loading: boolean;
   onEdit?: (item: DealerRegistryRecord) => void;
+  /** Delete icon is rendered only when provided. */
+  onDelete?: (item: DealerRegistryRecord) => void;
   emptyDescription?: string;
 }
 
@@ -26,6 +28,7 @@ export default function DealerDirectoryTable({
   dealers,
   loading,
   onEdit,
+  onDelete,
   emptyDescription = 'Click Create Dealer to add your first dealer to the registry.',
 }: DealerDirectoryTableProps) {
   if (loading) {
@@ -128,6 +131,17 @@ export default function DealerDirectoryTable({
                     >
                       <CrmEditIcon size={16} />
                     </button>
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        title="Delete dealer"
+                        className="figma-icon-btn"
+                        onClick={() => onDelete(item)}
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <CrmTrashIcon size={16} />
+                      </button>
+                    ) : null}
                   </div>
                 </FigmaCell>
               </FigmaBodyRow>
@@ -160,6 +174,17 @@ export default function DealerDirectoryTable({
                   >
                     <CrmEditIcon size={16} />
                   </button>
+                  {onDelete ? (
+                    <button
+                      type="button"
+                      title="Delete dealer"
+                      className="figma-icon-btn"
+                      onClick={() => onDelete(item)}
+                      aria-label={`Delete ${item.name}`}
+                    >
+                      <CrmTrashIcon size={16} />
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </article>

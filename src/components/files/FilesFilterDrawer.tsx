@@ -22,6 +22,7 @@ const EMPTY: FileFilterDraft = {
   workTypes: [],
   statuses: [],
   dealerNames: [],
+  fieldAgentIds: [],
   dateFrom: '',
   dateTo: '',
   datePreset: '',
@@ -62,6 +63,7 @@ function normalizeDraftForCompare(d: FileFilterDraft) {
     dateBasis: d.dateBasis === 'status' ? 'status' : 'created',
     rtoNames: [...(d.rtoNames || [])].sort(),
     dealerNames: [...(d.dealerNames || [])].sort(),
+    fieldAgentIds: [...(d.fieldAgentIds || [])].sort(),
   };
 }
 
@@ -85,6 +87,7 @@ function hasAnyFilterInDraft(draft: FileFilterDraft) {
   if (draft.workTypes?.length) return true;
   if (draft.statuses?.length) return true;
   if (draft.dealerNames?.length) return true;
+  if (draft.fieldAgentIds?.length) return true;
   // Custom dates count only as a full Start+End pair (presets are separate).
   if (hasCompleteDateRange(draft) || draft.datePreset) return true;
   if (draft.dateBasis === 'status') return true;
@@ -112,6 +115,7 @@ function draftFromApplied(applied: FileFilterDraft | undefined): FileFilterDraft
         : [],
     statuses: Array.isArray(a.statuses) ? [...a.statuses] : [],
     dealerNames: Array.isArray(a.dealerNames) ? [...a.dealerNames] : [],
+    fieldAgentIds: Array.isArray(a.fieldAgentIds) ? [...a.fieldAgentIds] : [],
     dateBasis: a.dateBasis === 'status' ? 'status' : 'created',
   };
 }
@@ -129,6 +133,7 @@ function normalizeDraftForApply(draft: FileFilterDraft): FileFilterDraft {
     workTypes: normalized.workTypes,
     statuses: normalized.statuses,
     dealerNames: normalized.dealerNames,
+    fieldAgentIds: normalized.fieldAgentIds,
     dateFrom,
     dateTo,
     datePreset: dateFrom || dateTo ? '' : normalized.datePreset,
@@ -282,6 +287,8 @@ interface FilesFilterDrawerProps {
    * All Files / Billing leave this false (Created only).
    */
   allowStatusDateBasis?: boolean;
+  /** File Records only: shows the Field Agent section when provided. */
+  fieldAgentOptions?: FilterOption[];
 }
 
 export default function FilesFilterDrawer({
@@ -299,6 +306,7 @@ export default function FilesFilterDrawer({
   appliedFilterChips = [],
   onClearAppliedFilters,
   allowStatusDateBasis = false,
+  fieldAgentOptions,
 }: FilesFilterDrawerProps) {
   const invoiceUi = filterUi === 'invoice' || variant === 'billing';
   const sectionForceOpen = invoiceUi;
@@ -479,6 +487,18 @@ export default function FilesFilterDrawer({
               />
             </FilterSection>
           )}
+
+          {fieldAgentOptions ? (
+            <FilterSection title="Field agent" forceOpen={sectionForceOpen}>
+              <FilterOptionList
+                options={fieldAgentOptions}
+                multiple
+                values={draft.fieldAgentIds || []}
+                onChangeValues={(next) => setDraft((prev) => ({ ...prev, fieldAgentIds: next }))}
+                searchPlaceholder="Search field agent"
+              />
+            </FilterSection>
+          ) : null}
 
           <FilterSection title="File date" defaultOpen forceOpen={sectionForceOpen}>
             <div className="crm-filter-date-block">

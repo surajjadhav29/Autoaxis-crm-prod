@@ -8082,6 +8082,7 @@ body {
     }
 
     .crm-billing-review-edit-line-actions {
+        flex-wrap: wrap;
         justify-content: space-between;
     }
 }
@@ -9333,8 +9334,8 @@ body {
     padding: 6px 4px;
 }
 
-.crm-tax-invoice-mock-table--billing-lines td:nth-child(n + 5),
-.crm-tax-invoice-mock-table--billing-lines th:nth-child(n + 5) {
+.crm-tax-invoice-mock-table--billing-lines td:nth-child(n + 6),
+.crm-tax-invoice-mock-table--billing-lines th:nth-child(n + 6) {
     text-align: right;
 }
 

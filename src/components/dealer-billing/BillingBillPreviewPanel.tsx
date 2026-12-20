@@ -49,6 +49,7 @@ function InvoiceLineTable({
           <th>#</th>
           <th>Vehicle No.</th>
           <th>Model</th>
+          <th>Work Type</th>
           <th>RTO</th>
           <th>Extra Amount</th>
           <th>Deal Amount</th>
@@ -63,6 +64,7 @@ function InvoiceLineTable({
               <td>{startIndex + i + 1}</td>
               <td>{line.vehicleNo || line.fileNumber || '—'}</td>
               <td>{line.vehicleModel || '—'}</td>
+              <td>{line.workType || '—'}</td>
               <td>{line.rtoName || '—'}</td>
               <td>{formatInvoiceLineAmountCell(cols.extraAmount)}</td>
               <td>{formatInvoiceLineAmountCell(cols.dealAmount)}</td>
@@ -74,7 +76,7 @@ function InvoiceLineTable({
       {showTotals ? (
         <tfoot>
           <tr>
-            <td colSpan={3} />
+            <td colSpan={4} />
             <td>Total</td>
             <td>{formatTaxInvoiceRs(lineTotals.extra)}</td>
             <td>{formatTaxInvoiceRs(lineTotals.deal)}</td>

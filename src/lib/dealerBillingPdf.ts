@@ -35,7 +35,7 @@ export const INVOICE_PDF_LINES_PER_PAGE = 20;
 type PdfWithAutoTable = jsPDF & { lastAutoTable?: { finalY: number } };
 
 const INVOICE_LINE_TABLE_HEAD = [
-  ['#', 'Vehicle No.', 'Model', 'RTO', 'Extra Amount', 'Deal Amount', 'Total'],
+  ['#', 'Vehicle No.', 'Model', 'Work Type', 'RTO', 'Extra Amount', 'Deal Amount', 'Total'],
 ];
 
 export function chunkInvoiceLineRows<T>(rows: T[], pageSize: number): T[][] {
@@ -100,6 +100,7 @@ export async function buildDealerBillPdfDoc(draft: BillingDraft): Promise<jsPDF>
       String(index + 1),
       line.vehicleNo || line.fileNumber || '—',
       line.vehicleModel || '—',
+      line.workType || '—',
       line.rtoName || '—',
       formatInvoiceLineAmountCell(cols.extraAmount),
       formatInvoiceLineAmountCell(cols.dealAmount),
@@ -113,6 +114,7 @@ export async function buildDealerBillPdfDoc(draft: BillingDraft): Promise<jsPDF>
 
   const tableFoot = [
     [
+      '',
       '',
       '',
       '',
@@ -135,9 +137,11 @@ export async function buildDealerBillPdfDoc(draft: BillingDraft): Promise<jsPDF>
     footStyles: { fontStyle: 'bold' as const, fillColor: [255, 255, 255] as [number, number, number], textColor: [0, 0, 0] as [number, number, number] },
     columnStyles: {
       0: { cellWidth: 18, halign: 'center' as const },
-      4: { halign: 'right' as const },
+      // Work Type: fixed width so long names (e.g. TO+HPT+DUPLICATE RC) wrap inside the cell.
+      3: { cellWidth: 62 },
       5: { halign: 'right' as const },
       6: { halign: 'right' as const },
+      7: { halign: 'right' as const },
     },
     theme: 'grid' as const,
     margin: { left: margin, right: margin },

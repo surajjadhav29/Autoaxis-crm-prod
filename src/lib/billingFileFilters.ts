@@ -264,12 +264,14 @@ export function fileRecordsDrawerFilterCount(draft: FileFilterDraft, isAdmin: bo
     (draft.rtoNames?.length || 0) +
     fileFilterDraftWorkTypes(draft).length +
     (draft.dealerNames?.length || 0) +
+    (draft.fieldAgentIds?.length || 0) +
     (dateChip ? 1 : 0)
   );
 }
 
 export type FileFilterDrawerChipHandlers = BillingDrawerChipHandlers & {
   onRemoveDealer: (name: string) => void;
+  onRemoveFieldAgent?: (id: string) => void;
 };
 
 /** Selected filters block inside File Records drawer (excludes search). */
@@ -277,7 +279,8 @@ export function buildFileFilterDrawerAppliedChips(
   draft: FileFilterDraft,
   users: User[],
   isAdmin: boolean,
-  handlers: FileFilterDrawerChipHandlers
+  handlers: FileFilterDrawerChipHandlers,
+  fieldAgentOptions: Array<{ value: string; label: string }> = []
 ): BillingFilterChip[] {
   const filters: BillingPickFileFilters = {
     userIds: fileFilterDraftUserIds(draft),
@@ -300,6 +303,11 @@ export function buildFileFilterDrawerAppliedChips(
       key: `dealer-${name}`,
       label: name,
       onRemove: () => handlers.onRemoveDealer(name),
+    })),
+    ...(draft.fieldAgentIds || []).map((id) => ({
+      key: `field-agent-${id}`,
+      label: `Agent: ${fieldAgentOptions.find((opt) => opt.value === id)?.label || 'Unknown'}`,
+      onRemove: () => handlers.onRemoveFieldAgent?.(id),
     })),
   ];
 }

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, ExternalLink, Plus, Printer, X } from 'lucide-react';
+import { Download, ExternalLink, Plus, Printer, Trash2, X } from 'lucide-react';
 import BillingBillPreviewPanel from './BillingBillPreviewPanel';
 import BillingPaymentPanel from './BillingPaymentPanel';
 import ExpenseModal from '../ExpenseModal';
+import ConfirmModal from '../ConfirmModal';
 import { downloadDealerBillPdf, printDealerBillPdf } from '@/lib/dealerBillingPdf';
 import { shareDealerBillOnWhatsApp } from '@/lib/dealerInvoiceWhatsApp';
 import {
@@ -17,7 +18,10 @@ import {
 } from '@/lib/billingInvoice';
 import { billingLineFromFileRecord, invoiceLineAmountColumns } from '@/lib/fileExpenseSplit';
 import { displayInvoiceNumber, formatTaxInvoiceRs } from '@/lib/taxInvoiceFormat';
-import { updateDealerBillingInvoice } from '@/services/dealerRegistryApi';
+import {
+  removeDealerBillingInvoiceLine,
+  updateDealerBillingInvoice,
+} from '@/services/dealerRegistryApi';
 import { fetchFileById, updateFileExpenses } from '@/services/fileService';
 import { getApiError } from '@/lib/apiError';
 import { useAuth } from '@/features/auth';
@@ -57,6 +61,10 @@ export default function BillingInvoiceReviewSheet({
   const [printing, setPrinting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState('');
+  const [removeTarget, setRemoveTarget] = useState<BillingLineItem | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const [removeNotice, setRemoveNotice] = useState('');
 
   useEffect(() => {
     if (!open || !invoice) return;
@@ -67,6 +75,12 @@ export default function BillingInvoiceReviewSheet({
     setExpenseFile(null);
     setError('');
   }, [open, invoice]);
+
+  useEffect(() => {
+    setRemoveTarget(null);
+    setRemoveError('');
+    setRemoveNotice('');
+  }, [open, invoice?.id]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -81,7 +95,7 @@ export default function BillingInvoiceReviewSheet({
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (expenseFile) return;
+      if (expenseFile || removeTarget) return;
       if (previewModalOpen) {
         setPreviewModalOpen(false);
         return;
@@ -90,7 +104,7 @@ export default function BillingInvoiceReviewSheet({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose, previewModalOpen, expenseFile]);
+  }, [open, onClose, previewModalOpen, expenseFile, removeTarget]);
 
   const invoiceLines = invoice?.lines || [];
   const invoiceTotal = useMemo(
@@ -114,7 +128,8 @@ export default function BillingInvoiceReviewSheet({
   }, [invoice, invoiceTotal, receivedAmount]);
 
   const balance = draft ? billingDraftBalance(draft) : 0;
-  const busy = saving || downloading || printing || sharing || openingExpenses || savingExpenses;
+  const busy =
+    saving || downloading || printing || sharing || openingExpenses || savingExpenses || removing;
   const changesSaved = !receivedDirty;
 
   useEffect(() => {
@@ -131,6 +146,62 @@ export default function BillingInvoiceReviewSheet({
     : 'Open';
   const pricingLocked = status === 'Paid';
   const generated = invoice ? formatInvoiceTrackingDateParts(invoice.generatedAt) : null;
+  const isLastLine = invoiceLines.length <= 1;
+
+  const removeBlockedReason = (): string => {
+    if (pricingLocked) return 'Paid invoice — files cannot be removed';
+    if (isLastLine) return 'An invoice needs at least one file';
+    if (receivedDirty) return 'Save the received amount first, then remove';
+    return '';
+  };
+
+  const removeTotals = useMemo(() => {
+    if (!removeTarget) return null;
+    const newTotal = Math.max(0, invoiceTotal - (Number(removeTarget.amount) || 0));
+    const storedReceived = Number(invoice?.receivedAmount ?? 0);
+    return {
+      newTotal,
+      receivedLowered: storedReceived > newTotal,
+    };
+  }, [removeTarget, invoiceTotal, invoice?.receivedAmount]);
+
+  const closeRemoveModal = () => {
+    if (removing) return;
+    setRemoveTarget(null);
+    setRemoveError('');
+  };
+
+  const handleConfirmRemove = async () => {
+    if (!invoice || !removeTarget) return;
+    setRemoving(true);
+    setRemoveError('');
+    try {
+      const result = await removeDealerBillingInvoiceLine(
+        invoice.dealerId,
+        invoice.id,
+        String(removeTarget.fileId)
+      );
+      const label = lineLabel(removeTarget);
+      const parts = [
+        result.fileReopened
+          ? `${label} removed — it is Unpaid again and back in this dealer's billing.`
+          : `${label} removed from this invoice. It is still on another invoice, so it stays Paid.`,
+      ];
+      if (result.receivedAdjusted) {
+        parts.push(
+          `Received amount lowered to ${formatTaxInvoiceRs(Number(result.invoice.receivedAmount) || 0)}.`
+        );
+      }
+      parts.push('Download or share the invoice again to send the updated copy.');
+      setRemoveNotice(parts.join(' '));
+      setRemoveTarget(null);
+      onSaved(result.invoice);
+    } catch (err) {
+      setRemoveError(getApiError(err, 'Could not remove this file from the invoice.'));
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   const handleOpenPricing = async (fileId: string) => {
     if (!fileId || busy || pricingLocked) return;
@@ -305,6 +376,11 @@ export default function BillingInvoiceReviewSheet({
                     ? 'This invoice is Paid — pricing cannot be edited.'
                     : 'Click + Edit pricing on a file (same popup as File Records). Save updates that file and this invoice — same bill number.'}
                 </p>
+                {removeNotice ? (
+                  <p className="mt-2 rounded-[10px] border border-[#d3ecdc] bg-[#f3fbf6] px-3 py-2 text-[13px] text-[#1e6b3a]">
+                    {removeNotice}
+                  </p>
+                ) : null}
               </div>
               <ul className="crm-billing-review-edit-lines-list">
                 {invoiceLines.map((line) => {
@@ -342,6 +418,21 @@ export default function BillingInvoiceReviewSheet({
                           >
                             <Plus size={16} aria-hidden />
                             Edit pricing
+                          </button>
+                          <button
+                            type="button"
+                            className="crm-btn crm-btn--secondary crm-btn--compact"
+                            disabled={busy || Boolean(removeBlockedReason())}
+                            onClick={() => {
+                              setRemoveError('');
+                              setRemoveNotice('');
+                              setRemoveTarget(line);
+                            }}
+                            title={removeBlockedReason() || 'Remove this file from the invoice'}
+                            aria-label={`Remove ${label} from invoice`}
+                          >
+                            <Trash2 size={16} aria-hidden />
+                            Remove
                           </button>
                         </div>
                       </div>
@@ -523,6 +614,26 @@ export default function BillingInvoiceReviewSheet({
           void handleSaveExpenses(expenses, paymentDone);
         }}
         saving={savingExpenses}
+      />
+      <ConfirmModal
+        open={Boolean(removeTarget)}
+        elevated
+        title="Remove this file from the invoice?"
+        description={
+          removeTarget && removeTotals
+            ? `${lineLabel(removeTarget)} (${formatTaxInvoiceRs(Number(removeTarget.amount) || 0)}) will be removed from invoice #${displayInvoiceNumber(invoice.billNumber)}. The file becomes Unpaid and goes back to this dealer's billing. New invoice total: ${formatTaxInvoiceRs(removeTotals.newTotal)}.${
+                removeTotals.receivedLowered
+                  ? ` Received amount will be lowered to ${formatTaxInvoiceRs(removeTotals.newTotal)}.`
+                  : ''
+              }`
+            : undefined
+        }
+        error={removeError}
+        confirmLabel={removing ? 'Removing…' : 'Remove'}
+        confirmDisabled={removing}
+        destructive
+        onClose={closeRemoveModal}
+        onConfirm={() => void handleConfirmRemove()}
       />
     </>,
     document.body

@@ -79,6 +79,8 @@ export interface FileFilterDraft {
   /** Billing drawer: multi file-status filter. */
   statuses?: string[];
   dealerNames: string[];
+  /** File Records only. Field agent ids; `none` = files without an agent. */
+  fieldAgentIds?: string[];
   dateFrom: string;
   dateTo: string;
   datePreset: string;
