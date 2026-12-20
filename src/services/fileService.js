@@ -56,6 +56,30 @@ export async function fetchDashboardAnalytics(user, { filterUserId, dateFrom, da
   return data;
 }
 
+/**
+ * Admin dashboard: invoice money totals + top dealers by outstanding.
+ * Business-wide (invoices have no staff owner), so it takes no user filter.
+ * @returns {Promise<{ summary: import('../types/dashboard.types').DashboardBillingSummary, topDealers: import('../types/dashboard.types').DashboardTopDealerDue[], aging?: import('../types/dashboard.types').DashboardAgingBucket[] }>}
+ */
+export async function fetchDashboardBillingSummary() {
+  const { data } = await api.get('/dashboard/billing-summary');
+  return data;
+}
+
+/**
+ * Dashboard sections below the top cards (today, flow, attention, workload, work types).
+ * Staff get only their own files and no money fields; admin may filter by user.
+ * @returns {Promise<import('../types/dashboard.types').DashboardOverview>}
+ */
+export async function fetchDashboardOverview(user, { filterUserId, dateFrom, dateTo } = {}) {
+  const params = {};
+  if (dateFrom) params.dateFrom = dateFrom;
+  if (dateTo) params.dateTo = dateTo;
+  if (user.role === 'superadmin' && filterUserId) params.userId = filterUserId;
+  const { data } = await api.get('/dashboard/overview', { params });
+  return data;
+}
+
 export const OVERDUE_OBJECTION_PAGE_SIZE = 150;
 
 export async function fetchDashboardLists(

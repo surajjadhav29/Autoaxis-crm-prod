@@ -25,7 +25,7 @@ import {
 interface BillingInvoiceTrackingPanelProps {
   refreshKey?: number;
   onLoadError?: (message: string) => void;
-  onInvoiceUpdated?: () => void;
+  onInvoiceUpdated?: (invoice: StoredDealerInvoice) => void;
 }
 
 const DEFAULT_PAGE_SIZE = 15;
@@ -328,7 +328,7 @@ export default function BillingInvoiceTrackingPanel({
         onSaved={(updated) => {
           // Keep manage sheet open after Save (like generation flow) so Download / Print / Share work next.
           setReviewInvoice(updated);
-          onInvoiceUpdated?.();
+          onInvoiceUpdated?.(updated);
           void load();
         }}
       />

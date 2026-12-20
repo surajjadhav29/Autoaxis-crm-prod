@@ -1,18 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-} from 'recharts';
-import {
   FileText,
   Clock,
   Loader2,
@@ -24,8 +12,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import {
-  fetchDashboardAnalytics,
+  fetchDashboardBillingSummary,
   fetchDashboardLists,
+  fetchDashboardOverview,
   fetchStats,
 } from '../services/fileService';
 import { fetchAllUsers } from '../services/userService';
@@ -34,35 +23,21 @@ import {
   formatCompactRupee,
   formatFullCount,
   formatFullRupee,
-  formatRupeeAxisTick,
 } from '../lib/formatNumber';
 import { getApiError } from '../lib/apiError';
 import ObjectionReminderBanner from '../components/ObjectionReminderBanner';
 import { useOverdueObjections } from '@/context/OverdueObjectionContext';
 import StatCard from '../components/StatCard';
 import StaffTodayFilesTable from '../components/StaffTodayFilesTable';
-import EmptyData from '../components/EmptyData';
+import DashboardOverviewSections from '../components/dashboard/DashboardOverviewSections';
 import type { FileRecord, FileStats } from '@/types/file.types';
 import type { User } from '@/types/user.types';
-
-interface BreakdownItem {
-  name: string;
-  value: number;
-  color?: string;
-}
-
-interface ChartTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload?: { sub?: string }; value?: number }>;
-  label?: string;
-  valueFormatter?: (value: number) => string;
-}
-
-interface PieTooltipProps {
-  active?: boolean;
-  payload?: Array<{ name?: string; value?: number }>;
-  total: number;
-}
+import type {
+  DashboardAgingBucket,
+  DashboardBillingSummary,
+  DashboardOverview,
+  DashboardTopDealerDue,
+} from '@/types/dashboard.types';
 
 function localDateInputValue(date: Date): string {
   const y = date.getFullYear();
@@ -91,13 +66,6 @@ function formatChartRangeLabel(dateFrom: string, dateTo: string): string {
   return 'Custom range';
 }
 
-const CHART_COLORS = {
-  records: '#1a73e8',
-  payment: '#1d7f50',
-  grid: '#eef0f3',
-  axis: '#667488',
-};
-
 const pct = (part: number | undefined, total: number) =>
   total > 0 ? Math.round(((part ?? 0) / total) * 100) : 0;
 
@@ -111,65 +79,6 @@ const FILE_TAB_LINKS = {
   returnPaper: 'return_paper',
 };
 
-function topWorkTypes(data: BreakdownItem[], limit = 5) {
-  if (data.length <= limit) return data;
-  const sorted = [...data].sort((a, b) => b.value - a.value);
-  const top = sorted.slice(0, limit);
-  const rest = sorted.slice(limit).reduce((sum, item) => sum + item.value, 0);
-  if (rest > 0) {
-    top.push({ name: 'Other', value: rest, color: '#9aa3b2' });
-  }
-  return top;
-}
-
-function ChartTooltip({ active, payload, label, valueFormatter }: ChartTooltipProps) {
-  if (!active || !payload?.length) return null;
-  const row = payload[0]?.payload;
-  return (
-    <div className="crm-chart-tooltip">
-      <p className="crm-chart-tooltip-title">{row?.sub || label}</p>
-      <p className="crm-chart-tooltip-value">
-        {valueFormatter && payload[0].value != null
-          ? valueFormatter(payload[0].value)
-          : payload[0].value}
-      </p>
-    </div>
-  );
-}
-
-function PieTooltip({ active, payload, total }: PieTooltipProps) {
-  if (!active || !payload?.length) return null;
-  const item = payload[0];
-  const share = total > 0 ? Math.round(((item.value || 0) / total) * 100) : 0;
-  return (
-    <div className="crm-chart-tooltip">
-      <p className="crm-chart-tooltip-title">{item.name}</p>
-      <p className="crm-chart-tooltip-value">
-        {item.value} records · {share}%
-      </p>
-    </div>
-  );
-}
-
-function LegendList({ data, total }: { data: BreakdownItem[]; total: number }) {
-  return (
-    <ul className="crm-chart-legend">
-      {data.map((item) => (
-        <li key={item.name} className="crm-chart-legend-item">
-          <span className="crm-chart-legend-dot" style={{ background: item.color }} />
-          <span className="crm-chart-legend-name">{item.name}</span>
-          <span className="crm-chart-legend-val">
-            {item.value}
-            <span className="crm-chart-legend-pct">
-              ({total > 0 ? Math.round((item.value / total) * 100) : 0}%)
-            </span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export default function DashboardPage() {
   const { user, isAdmin } = useAuth();
   const { overdueCount } = useOverdueObjections();
@@ -177,9 +86,11 @@ export default function DashboardPage() {
   const [chartDateFrom, setChartDateFrom] = useState(() => defaultChartDateRange().dateFrom);
   const [chartDateTo, setChartDateTo] = useState(() => defaultChartDateRange().dateTo);
   const chartRangeLabel = formatChartRangeLabel(chartDateFrom, chartDateTo);
-  const [chartData, setChartData] = useState<Array<Record<string, string | number>>>([]);
-  const [statusData, setStatusData] = useState<BreakdownItem[]>([]);
-  const [workData, setWorkData] = useState<BreakdownItem[]>([]);
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [billingSummary, setBillingSummary] = useState<DashboardBillingSummary | null>(null);
+  const [topDealers, setTopDealers] = useState<DashboardTopDealerDue[]>([]);
+  const [aging, setAging] = useState<DashboardAgingBucket[]>([]);
+  const [billingLoadFailed, setBillingLoadFailed] = useState(false);
   const [staffTodayFiles, setStaffTodayFiles] = useState<FileRecord[]>([]);
   const [stats, setStats] = useState<FileStats | null>(null);
   const [filterUserId, setFilterUserId] = useState('');
@@ -203,26 +114,30 @@ export default function DashboardPage() {
     setLoading(true);
     setError('');
     try {
-      const [statData, analyticsData, listsData] = await Promise.all([
+      const [statData, overviewData, listsData, billingData] = await Promise.all([
         fetchStats(user, listOpts),
-        fetchDashboardAnalytics(user, {
-          ...listOpts,
-          dateFrom: chartDateFrom,
-          dateTo: chartDateTo,
-        }),
+        // Staff have no date controls; the server then uses the last 30 days.
+        fetchDashboardOverview(
+          user,
+          isAdmin ? { ...listOpts, dateFrom: chartDateFrom, dateTo: chartDateTo } : {}
+        ),
         fetchDashboardLists(user, listOpts),
+        // Money cards are extra: if they fail, the rest of the dashboard still loads.
+        isAdmin ? fetchDashboardBillingSummary().catch(() => null) : Promise.resolve(null),
       ]);
       setStats(statData);
-      setChartData((analyticsData.chart || []) as Array<Record<string, string | number>>);
-      setStatusData(analyticsData.statusBreakdown || []);
-      setWorkData(topWorkTypes(analyticsData.workTypeBreakdown || []));
+      setOverview(overviewData);
       setStaffTodayFiles(listsData.staffTodayFiles || []);
+      setBillingSummary(billingData?.summary ?? null);
+      setTopDealers(billingData?.topDealers ?? []);
+      setAging(billingData?.aging ?? []);
+      setBillingLoadFailed(isAdmin && !billingData);
     } catch (err) {
       setError(getApiError(err, 'Failed to load dashboard data. Please try again.'));
     } finally {
       setLoading(false);
     }
-  }, [user, listOpts, chartDateFrom, chartDateTo]);
+  }, [user, isAdmin, listOpts, chartDateFrom, chartDateTo]);
 
   useEffect(() => {
     load();
@@ -235,11 +150,6 @@ export default function DashboardPage() {
   const total = Math.max(0, allRecords - (s.returnPaper ?? 0));
   const totalPayment = s.totalBilling ?? 0;
   const activePipeline = s.live ?? (s.pending ?? 0) + (s.inProcess ?? 0);
-
-  const statusTotal = statusData.reduce((sum, item) => sum + item.value, 0);
-  const workTotal = workData.reduce((sum, item) => sum + item.value, 0);
-  const maxRecords = Math.max(...chartData.map((d) => Number(d.records) || 0), 1);
-  const billingTrendTotal = chartData.reduce((sum, d) => sum + (Number(d.payment) || 0), 0);
 
   const goToFiles = (tab: string) => {
     const params = new URLSearchParams({ tab });
@@ -458,226 +368,39 @@ export default function DashboardPage() {
         )}
       </div>
 
-      <div className="crm-dashboard-charts crm-animate-stagger-slow">
-        {isAdmin && (
-          <>
-            <div className="crm-chart-card">
+      <DashboardOverviewSections
+        isAdmin={isAdmin}
+        overview={overview}
+        loading={loading}
+        rangeLabel={isAdmin ? chartRangeLabel : 'Last 30 days'}
+        userFilterActive={isAdmin && Boolean(filterUserId)}
+        overdueCount={overdueCount}
+        billingSummary={billingSummary}
+        topDealers={topDealers}
+        aging={aging}
+        billingLoadFailed={billingLoadFailed}
+        onOpenFiles={goToFiles}
+        onOpenFile={(id) => navigate(`/files/${id}/edit`)}
+        onOpenBilling={(mode) => navigate(mode === 'track' ? '/admin/billing?mode=track' : '/admin/billing')}
+        footer={
+          isAdmin ? null : (
+            <div className="crm-chart-card crm-chart-card--staff-today crm-dash-wide">
               <div className="crm-chart-card-head">
                 <div>
-                  <h2 className="crm-chart-title">Records trend</h2>
-                  <p className="crm-chart-sub">New files — {chartRangeLabel}</p>
+                  <h2 className="crm-chart-title">Today&apos;s new entries</h2>
+                  <p className="crm-chart-sub">Table view — new files created today</p>
                 </div>
-                <span className="crm-chart-badge" title={formatFullCount(maxRecords)}>
-                  Peak {formatCompactCount(maxRecords)}
+                <span className="crm-chart-badge" title={formatFullCount(staffTodayFiles.length)}>
+                  {formatCompactCount(staffTodayFiles.length)} new
                 </span>
               </div>
-              <div className="crm-chart-body">
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={chartData} margin={{ top: 12, right: 12, left: -8, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 12, fill: CHART_COLORS.axis }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tick={{ fontSize: 12, fill: CHART_COLORS.axis }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      cursor={{ fill: 'rgba(26, 115, 232, 0.06)' }}
-                      content={<ChartTooltip valueFormatter={(v) => `${v} records`} />}
-                    />
-                    <Bar
-                      dataKey="records"
-                      fill={CHART_COLORS.records}
-                      radius={[6, 6, 0, 0]}
-                      maxBarSize={40}
-                      isAnimationActive
-                      animationDuration={800}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="crm-chart-body crm-chart-body--table">
+                <StaffTodayFilesTable files={staffTodayFiles} />
               </div>
             </div>
-
-            <div className="crm-chart-card">
-              <div className="crm-chart-card-head">
-                <div>
-                  <h2 className="crm-chart-title">Billing trend</h2>
-                  <p className="crm-chart-sub">Total bill amount — {chartRangeLabel}</p>
-                </div>
-                <span
-                  className="crm-chart-badge crm-chart-badge--green"
-                  title={formatFullRupee(billingTrendTotal)}
-                >
-                  {formatCompactRupee(billingTrendTotal)}
-                </span>
-              </div>
-              <div className="crm-chart-body">
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={chartData} margin={{ top: 12, right: 12, left: 4, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 12, fill: CHART_COLORS.axis }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      width={56}
-                      tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={formatRupeeAxisTick}
-                    />
-                    <Tooltip
-                      cursor={{ fill: 'rgba(29, 127, 80, 0.06)' }}
-                      content={<ChartTooltip valueFormatter={formatFullRupee} />}
-                    />
-                    <Bar
-                      dataKey="payment"
-                      fill={CHART_COLORS.payment}
-                      radius={[6, 6, 0, 0]}
-                      maxBarSize={40}
-                      isAnimationActive
-                      animationDuration={800}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </>
-        )}
-
-        {!isAdmin && (
-          <div className="crm-chart-card crm-chart-card--staff-today">
-            <div className="crm-chart-card-head">
-              <div>
-                <h2 className="crm-chart-title">Today&apos;s new entries</h2>
-                <p className="crm-chart-sub">Table view — new files created today</p>
-              </div>
-              <span className="crm-chart-badge" title={formatFullCount(staffTodayFiles.length)}>
-                {formatCompactCount(staffTodayFiles.length)} new
-              </span>
-            </div>
-            <div className="crm-chart-body crm-chart-body--table">
-              <StaffTodayFilesTable files={staffTodayFiles} />
-            </div>
-          </div>
-        )}
-
-        {isAdmin && (
-          <div className="crm-chart-card">
-            <div className="crm-chart-card-head">
-              <div>
-                <h2 className="crm-chart-title">Status distribution</h2>
-                <p className="crm-chart-sub">Share of all records by status</p>
-              </div>
-              <span className="crm-chart-badge" title={formatFullCount(statusTotal)}>
-                {formatCompactCount(statusTotal)} total
-              </span>
-            </div>
-            <div className="crm-chart-body crm-chart-body--split">
-              {statusData.length ? (
-                <>
-                  <div className="crm-chart-pie">
-                    <ResponsiveContainer width="100%" height={240}>
-                      <PieChart>
-                        <Pie
-                          data={statusData}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={58}
-                          outerRadius={88}
-                          paddingAngle={3}
-                          stroke="#fff"
-                          strokeWidth={2}
-                          isAnimationActive
-                          animationDuration={900}
-                        >
-                          {statusData.map((entry) => (
-                            <Cell key={entry.name} fill={entry.color} />
-                          ))}
-                        </Pie>
-                        <Tooltip content={<PieTooltip total={statusTotal} />} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <LegendList data={statusData} total={statusTotal} />
-                </>
-              ) : (
-                <EmptyData
-                  title="No status data available"
-                  description="Records will appear here once files are added."
-                  compact
-                  showIllustration={false}
-                  className="crm-empty-data--chart"
-                />
-              )}
-            </div>
-          </div>
-        )}
-
-        {isAdmin && (
-          <div className="crm-chart-card">
-            <div className="crm-chart-card-head">
-              <div>
-                <h2 className="crm-chart-title">Work type mix</h2>
-                <p className="crm-chart-sub">Top work types across records</p>
-              </div>
-              <span className="crm-chart-badge" title={formatFullCount(workTotal)}>
-                {formatCompactCount(workTotal)} total
-              </span>
-            </div>
-            <div className="crm-chart-body crm-chart-body--split">
-              {workData.length ? (
-                <>
-                  <div className="crm-chart-pie">
-                    <ResponsiveContainer width="100%" height={240}>
-                      <PieChart>
-                        <Pie
-                          data={workData}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={58}
-                          outerRadius={88}
-                          paddingAngle={3}
-                          stroke="#fff"
-                          strokeWidth={2}
-                          isAnimationActive
-                          animationDuration={900}
-                        >
-                          {workData.map((entry) => (
-                            <Cell key={entry.name} fill={entry.color} />
-                          ))}
-                        </Pie>
-                        <Tooltip content={<PieTooltip total={workTotal} />} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <LegendList data={workData} total={workTotal} />
-                </>
-              ) : (
-                <EmptyData
-                  title="No work type data available"
-                  description="Work type breakdown will show when records exist."
-                  compact
-                  showIllustration={false}
-                  className="crm-empty-data--chart"
-                />
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+          )
+        }
+      />
       </div>
 
     </div>

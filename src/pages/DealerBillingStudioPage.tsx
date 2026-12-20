@@ -42,6 +42,7 @@ import type {
   BillingPickFileFilters,
   BillingStudioMode,
   BillingWizardStep,
+  StoredDealerInvoice,
 } from '@/types/dealerBilling.types';
 import { EMPTY_BILLING_FILE_FILTERS } from '@/types/dealerBilling.types';
 import type { User } from '@/types/user.types';
@@ -111,8 +112,12 @@ export default function DealerBillingStudioPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
-  const [studioMode, setStudioMode] = useState<BillingStudioMode>('new');
+  // `/admin/billing?mode=track` (dashboard link) opens Invoice history directly.
+  const [studioMode, setStudioMode] = useState<BillingStudioMode>(() =>
+    new URLSearchParams(window.location.search).get('mode') === 'track' ? 'track' : 'new'
+  );
   const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
+  const [savedStep3Invoice, setSavedStep3Invoice] = useState<StoredDealerInvoice | null>(null);
   const [receivedInput, setReceivedInput] = useState('0');
   const [trackingRefreshKey, setTrackingRefreshKey] = useState(0);
   const [billingFilesRefreshKey, setBillingFilesRefreshKey] = useState(0);
@@ -282,6 +287,7 @@ export default function DealerBillingStudioPage() {
     selectedFileCacheRef.current.clear();
     setSelectedFileIds(new Set());
     setInvoiceLineFiles([]);
+    setSavedStep3Invoice(null);
     setSelectedDealer(dealer);
     setFileFilters(EMPTY_BILLING_FILE_FILTERS);
     setSearchInput('');
@@ -382,6 +388,7 @@ export default function DealerBillingStudioPage() {
   useEffect(() => {
     if (step !== 2) return;
     setInvoiceLineFiles([]);
+    setSavedStep3Invoice(null);
     setActiveInvoiceId(null);
     activeInvoiceIdRef.current = null;
     persistNewInvoiceRef.current = null;
@@ -457,6 +464,7 @@ export default function DealerBillingStudioPage() {
 
   const goToPreviewStep = () => {
     if (!selectedDealer || selectedFileIds.size === 0) return;
+    setSavedStep3Invoice(null);
     setActiveInvoiceId(null);
     activeInvoiceIdRef.current = null;
     persistNewInvoiceRef.current = null;
@@ -500,6 +508,10 @@ export default function DealerBillingStudioPage() {
     activeInvoiceId ? parseReceivedInput(receivedInput) : 0;
 
   const billingDraft: BillingDraft | null = useMemo(() => {
+    if (activeInvoiceId && savedStep3Invoice && savedStep3Invoice.id === activeInvoiceId) {
+      const synced = storedInvoiceToDraft(savedStep3Invoice);
+      return selectedDealer ? { ...synced, dealer: selectedDealer } : synced;
+    }
     if (!selectedDealer || !selectedFiles.length) return null;
     const receivedAmount = activeInvoiceId ? parseReceivedInput(receivedInput) : 0;
     return {
@@ -517,11 +529,15 @@ export default function DealerBillingStudioPage() {
     billNumber,
     receivedInput,
     activeInvoiceId,
+    savedStep3Invoice,
     invoiceGeneratedAt,
   ]);
 
   const resolveBillingDraft = (): BillingDraft | null => {
     if (!billingDraft) return null;
+    if (activeInvoiceId && savedStep3Invoice && savedStep3Invoice.id === activeInvoiceId) {
+      return billingDraft;
+    }
     return {
       ...billingDraft,
       receivedAmount: newInvoiceReceivedAmount(),
@@ -544,6 +560,7 @@ export default function DealerBillingStudioPage() {
     const saved = await persistNewInvoiceRecord(draft);
     setActiveInvoiceId(saved.id);
     activeInvoiceIdRef.current = saved.id;
+    setSavedStep3Invoice(saved);
     setBillNumber(saved.billNumber);
     setReceivedInput(String(saved.receivedAmount ?? 0));
     setInvoiceGeneratedAt(saved.generatedAt);
@@ -724,7 +741,13 @@ export default function DealerBillingStudioPage() {
           <BillingInvoiceTrackingPanel
             refreshKey={trackingRefreshKey}
             onLoadError={(message) => showToast(message, 'error')}
-            onInvoiceUpdated={() => {
+            onInvoiceUpdated={(updatedInvoice) => {
+              if (activeInvoiceIdRef.current && updatedInvoice.id === activeInvoiceIdRef.current) {
+                setSavedStep3Invoice(updatedInvoice);
+                setBillNumber(updatedInvoice.billNumber);
+                setReceivedInput(String(updatedInvoice.receivedAmount ?? 0));
+                setInvoiceGeneratedAt(updatedInvoice.generatedAt);
+              }
               setTrackingRefreshKey((k) => k + 1);
               // A file removed from an invoice is Unpaid again — refresh billing pick lists.
               setDealersRefreshKey((k) => k + 1);
@@ -803,6 +826,11 @@ export default function DealerBillingStudioPage() {
                   setDealersRefreshKey((k) => k + 1);
                 }
                 if (step === 3) {
+                  if (activeInvoiceIdRef.current) {
+                    setSelectedFileIds(new Set());
+                    selectedFileCacheRef.current.clear();
+                  }
+                  setSavedStep3Invoice(null);
                   setInvoiceLineFiles([]);
                 }
                 setStep((s) => (s === 3 ? 2 : 1) as BillingWizardStep);

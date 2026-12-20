@@ -275,7 +275,7 @@ export function RtoSelectControl({
       setDeleteTarget(null);
     } catch (err) {
       if (getApiErrorCode(err) === 'RTO_IN_USE') {
-        setDeleteBlockedMessage(getApiError(err, 'This RTO is assigned to files and cannot be deleted.'));
+        setDeleteBlockedMessage(getApiError(err, 'This RTO is in use and cannot be deleted.'));
       } else {
         setDeleteError(getApiError(err, 'Failed to delete RTO.'));
       }
@@ -510,9 +510,9 @@ export function RtoSelectControl({
             !deleteTarget
               ? undefined
               : checkingUsage
-                ? `Checking files assigned to ${deleteTarget.name}…`
+                ? `Checking usage for ${deleteTarget.name}…`
                 : deleteBlockedMessage ||
-                  `${deleteTarget.name} is not used by any file and will be permanently removed from the RTO list.`
+                  `${deleteTarget.name} is not used by any file or field agent and will be permanently removed from the RTO list.`
           }
           error={deleteError}
           confirmLabel={deleting ? 'Deleting…' : 'Delete'}
