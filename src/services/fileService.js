@@ -612,6 +612,40 @@ function statusLabel(status) {
   return STATUS_LABELS[status] || status || '';
 }
 
+const EXPORT_BUSINESS_TIMEZONE = 'Asia/Kolkata';
+
+/** YYYY-MM-DD in business TZ — same shape as the file Created `date` column. */
+function formatExportCalendarDate(value) {
+  if (value == null || value === '') return '';
+  const trimmed = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: EXPORT_BUSINESS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+/** Earliest `statusHistory` entry with status in_progress (DB source of truth). */
+function fileInProgressDateForExport(file) {
+  const history = Array.isArray(file?.statusHistory) ? file.statusHistory : [];
+  let earliest = null;
+  for (const entry of history) {
+    if (String(entry?.status || '').toLowerCase() !== 'in_progress') continue;
+    const at = entry?.at ? new Date(entry.at) : null;
+    if (!at || Number.isNaN(at.getTime())) continue;
+    if (!earliest || at < earliest) earliest = at;
+  }
+  if (earliest) return formatExportCalendarDate(earliest);
+  if (String(file?.status || '').toLowerCase() === 'in_progress') {
+    return formatExportCalendarDate(file.lastStatusAt || file.updatedAt || file.createdAt || '');
+  }
+  return '';
+}
+
 // e.g. "19-Jul-2026"
 function todayStamp() {
   const now = new Date();
@@ -688,6 +722,7 @@ function buildExportColumns(isAdmin, expenseColumns) {
   const columns = [
     { header: 'File No', key: 'fileNumber', width: 14 },
     { header: 'Date', key: 'date', width: 14 },
+    { header: 'File In Progress Date', key: 'inProgressDate', width: 20 },
     { header: 'Dealer', key: 'dealer', width: 22 },
     { header: 'Old Owner Name', key: 'oldOwnerName', width: 24 },
     { header: 'New Owner Name', key: 'newOwnerName', width: 24 },
@@ -727,6 +762,7 @@ export async function exportExcel(files, { isAdmin = false, tabLabel = 'Files', 
     const row = {
       fileNumber: f.fileNumber || '',
       date: f.date || '',
+      inProgressDate: fileInProgressDateForExport(f),
       dealer: f.dealerName || '',
       oldOwnerName: (f.oldOwnerName || '').trim(),
       newOwnerName: (f.ownerName || '').trim() || '—',
