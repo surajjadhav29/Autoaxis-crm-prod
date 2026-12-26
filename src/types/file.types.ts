@@ -30,6 +30,7 @@ export interface FileExpenses {
   cngAdjustment?: number;
   mobNoUpdate?: number;
   lateInvoice?: number;
+  notary?: number;
   setDeal?: number;
 }
 

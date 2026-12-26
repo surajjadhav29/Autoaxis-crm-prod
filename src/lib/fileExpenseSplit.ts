@@ -18,6 +18,7 @@ export const INVOICE_EXTRA_EXPENSE_KEYS: (keyof FileExpenses)[] = [
   'cngAdjustment',
   'mobNoUpdate',
   'lateInvoice',
+  'notary',
 ];
 
 function parseMoney(value: unknown): number {

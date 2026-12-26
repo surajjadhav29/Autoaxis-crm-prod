@@ -137,6 +137,7 @@ const BILLING_LINES: { key: keyof FileExpenses; label: string; adminOnly?: boole
   { key: 'cngAdjustment', label: 'CNG adjustment' },
   { key: 'mobNoUpdate', label: 'Mob no. update' },
   { key: 'lateInvoice', label: 'LATE N.O.C' },
+  { key: 'notary', label: 'Notary' },
   { key: 'setDeal', label: 'Set deal', adminOnly: true },
 ];
 

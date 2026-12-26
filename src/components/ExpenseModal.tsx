@@ -26,6 +26,7 @@ const STAFF_FIELDS: ExpenseField[] = [
   { key: 'cngAdjustment', label: 'CNG Adjustment' },
   { key: 'mobNoUpdate', label: 'Mob No. Update' },
   { key: 'lateInvoice', label: 'LATE N.O.C' },
+  { key: 'notary', label: 'Notary' },
 ];
 
 const ADMIN_FIELDS: ExpenseField[] = [
@@ -56,6 +57,7 @@ const emptyExpenses = (): ExpenseFormValues => ({
   cngAdjustment: '',
   mobNoUpdate: '',
   lateInvoice: '',
+  notary: '',
   setDeal: '',
 });
 
@@ -107,6 +109,7 @@ export default function ExpenseModal({
       cngAdjustment: exp.cngAdjustment != null ? String(exp.cngAdjustment) : '',
       mobNoUpdate: exp.mobNoUpdate != null ? String(exp.mobNoUpdate) : '',
       lateInvoice: exp.lateInvoice != null ? String(exp.lateInvoice) : '',
+      notary: exp.notary != null ? String(exp.notary) : '',
       setDeal: exp.setDeal != null ? String(exp.setDeal) : '',
     });
     setPaymentDone(Boolean(file.paymentDone));
@@ -167,6 +170,7 @@ export default function ExpenseModal({
       cngAdjustment: parseFloat(values.cngAdjustment) || 0,
       mobNoUpdate: parseFloat(values.mobNoUpdate) || 0,
       lateInvoice: parseFloat(values.lateInvoice) || 0,
+      notary: parseFloat(values.notary) || 0,
       // Staff cannot edit Set Deal — keep existing value so it is not wiped to 0
       setDeal: isAdmin ? parseFloat(values.setDeal) || 0 : existingSetDeal,
     };

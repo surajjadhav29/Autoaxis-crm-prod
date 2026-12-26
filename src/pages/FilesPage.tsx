@@ -43,6 +43,7 @@ import ObjectionModal from '../components/ObjectionModal';
 import Toast from '../components/Toast';
 import Pagination from '../components/Pagination';
 import { getApiError, getApiErrorCode } from '../lib/apiError';
+import { keepsFileRecordsPage } from '../lib/fileRecordsPageRefresh';
 import {
   buildFileFilterDrawerAppliedChips,
   fileRecordsDrawerFilterCount,
@@ -273,7 +274,7 @@ export default function FilesPage() {
    * Mobile infinite list appends by page and skips rows already shown, so it keeps reloadList.
    */
   const refreshCurrentPage = useCallback(() => {
-    if (isMobileList) {
+    if (!keepsFileRecordsPage(isMobileList)) {
       reloadList();
       return;
     }
@@ -330,6 +331,12 @@ export default function FilesPage() {
   useEffect(() => {
     setPage(1);
   }, [view, debouncedSearch, pageSize, rtoFilter, workTypesFilter, dealerFilter, fieldAgentFilter, dateFrom, dateTo, datePreset, dateBasis, userIdsFilter, isMobileList]);
+
+  // If a status change empties the last page, stay on the nearest remaining page — not page 1.
+  useEffect(() => {
+    if (loading) return;
+    if (page > totalPages) setPage(Math.max(1, totalPages));
+  }, [loading, page, totalPages]);
 
   useEffect(() => {
     setSelectedIds([]);
@@ -529,7 +536,7 @@ export default function FilesPage() {
       await updateFileStatus(id, status, user);
       const label = FILE_STATUSES.find((s) => s.value === status)?.label || status;
       showToast(`Status updated to ${label}`);
-      reloadList();
+      refreshCurrentPage();
     } catch (err) {
       const code = getApiErrorCode(err);
       if (code === DOCUMENTS_REQUIRED_CODE) {
@@ -572,7 +579,7 @@ export default function FilesPage() {
     try {
       await updateFileStatus(objectionTarget, 'objection', user, trimmed);
       closeObjectionModal();
-      reloadList();
+      refreshCurrentPage();
       showToast('Status updated to Objection');
     } catch (err) {
       if (getApiErrorCode(err) === DOCUMENTS_REQUIRED_CODE) {
@@ -595,7 +602,7 @@ export default function FilesPage() {
       showToast(`File assigned to ${assignee?.fullName || 'user'}`);
     } catch (err) {
       showError(getApiError(err, 'Failed to assign file'));
-      reloadList();
+      refreshCurrentPage();
     }
   };
 

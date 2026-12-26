@@ -7,7 +7,7 @@ import {
   updateWorkType,
   deleteWorkType,
 } from '../services/workTypeService';
-import { WORK_TYPE_DOCUMENTS } from '../lib/workTypeDocuments';
+import { WORK_TYPE_DOCUMENTS, canonicalizeWorkTypeDocuments } from '../lib/workTypeDocuments';
 import { useToast } from '../hooks/useToast';
 import WorkTypeTable from '../components/WorkTypeTable';
 import DocumentChecklist from '../components/form/DocumentChecklist';
@@ -154,7 +154,7 @@ export default function WorkTypesPage() {
     setEditingId(item.id);
     setForm({
       name: item.name || '',
-      documents: Array.isArray(item.documents) ? [...item.documents] : [],
+      documents: canonicalizeWorkTypeDocuments(item.documents),
     });
     setFormError('');
     setFormSuccess(false);

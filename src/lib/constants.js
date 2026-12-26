@@ -86,7 +86,6 @@ export const RTOS = [
   'MH48 - VASAI',
   'MH49 - NAGPUR (EAST)',
   'MH50 - KARAD',
-  'MH51 - Phaltan',
   'MH52 - Udgir',
 ];
 

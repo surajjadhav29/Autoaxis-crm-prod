@@ -43,7 +43,6 @@ export const WORK_TYPE_DOCUMENTS = [
   'New passport',
   'New voting card',
   'Notary',
-  'NOTRY',
   'Old aadhar',
   'Old e-aadhar',
   'Old license',
@@ -70,3 +69,20 @@ export const WORK_TYPE_DOCUMENTS = [
   'Gazette',
   'PG Letter',
 ];
+
+/** Map removed duplicate NOTRY onto Notary so old selections stay valid. */
+export function canonicalizeWorkTypeDocuments(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const raw = String(item || '').trim();
+    if (!raw) continue;
+    const mapped = raw.toLowerCase() === 'notry' ? 'Notary' : raw;
+    const key = mapped.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(mapped);
+  }
+  return out;
+}
